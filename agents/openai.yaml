@@ -1,0 +1,4 @@
+interface:
+  display_name: "企业微信视觉回复"
+  short_description: "多会话企业微信视觉监听、智能体人设与策略化自动回复"
+  default_prompt: "使用 $wecom-vision-reply 配置客服、闺蜜或自定义智能体，监控多个白名单会话并测试策略化自动回复。"
