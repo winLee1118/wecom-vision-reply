@@ -2,6 +2,7 @@ openai>=1.0.0
 PyAutoGUI>=0.9.54
 PyGetWindow>=0.0.9
 Pillow>=10.0.0
+numpy>=1.26.0
 PyYAML>=6.0
 pyperclip>=1.8.2
 python-dotenv>=1.0.1

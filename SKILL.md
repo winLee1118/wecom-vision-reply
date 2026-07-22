@@ -22,6 +22,12 @@ description: Monitor an authorized Enterprise WeChat desktop window with local v
 7. Review `audit.db` and `logs/events.jsonl`; adjust `watch_region`, sensitive terms, and the reply prompt.
 8. Enable sending only for a whitelist and low-risk messages. Keep failure circuit-breaking enabled.
 
+## 模型来源
+
+- Keep `models.use_project_model: true` when the watcher should use the configured OpenAI-compatible vision and text models.
+- Set `models.use_project_model: false` when this Skill is invoked by a capable host agent such as Codex. The Python watcher then performs only local capture, OCR, policy and audit work; it emits a host-model handoff instead of calling an API. Inspect the authorized current screen with the host's native model, then draft or approve the reply under the existing policy. A standalone Python process cannot call Codex's in-context model by itself.
+- In host-model mode, keep `policy.dry_run: true` unless the host has a separately reviewed, explicit send path. Do not claim that this setting enables unattended use of the host model.
+
 ## 运行原则
 
 - Detect screenshot changes, OCR layout, unread badges, and message direction locally. Enter reply policy directly when the local result meets the configured confidence threshold. Call multimodal screenshot analysis only for uncertain local results.

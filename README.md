@@ -158,6 +158,8 @@ OPENAI_API_KEY=your_api_key
 
 ```yaml
 models:
+  # true：监听脚本直接调用下方模型；false：由调用此 Skill 的宿主智能体完成推理。
+  use_project_model: true
   base_url: "https://api.example.com/v1"
   api_key_env: "OPENAI_API_KEY"
   vision_model: "your-vision-model"
@@ -165,6 +167,8 @@ models:
 ```
 
 接口至少需要兼容 `OpenAI(api_key=..., base_url=...)` 和 `client.chat.completions.create(...)`。视觉模型还需要支持 OpenAI 消息格式中的 `image_url` 图片输入，并能够按提示返回 JSON；文本模型需要支持普通文本对话。接口供应商和具体模型均不受限制。
+
+如果 `models.use_project_model: false`，监听脚本不会读取 API Key 或调用外部模型；它会在需要图片理解或生成回复时返回宿主智能体接管状态。以 Codex 调用此 Skill 时，由 Codex 直接分析已授权截图并起草回复。此模式不能让独立 Python 进程“自动调用 Codex”，因此不适合无人值守自动发送；请先保持 `policy.dry_run: true`。
 
 不要把 `.env` 或真实 API Key 提交到 Git 仓库。本地 YAML、SQLite 数据库、日志和诊断截图也可能包含联系人名称或聊天数据，提交前应确认 `config.local.yaml`、`config.*-local.yaml`、`audit*.db`、`logs/` 和 `artifacts/` 已被忽略。
 

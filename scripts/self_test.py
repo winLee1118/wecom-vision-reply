@@ -39,6 +39,7 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     config = load_config(root / "config.example.yaml")
     assert config.agent.type == "客服"
+    assert config.models.use_project_model
     assert config.context.enabled
     assert config.context.compact_after_messages > config.context.keep_recent_messages
     customer_prompt = config.agent.system_prompt(config.policy.reply_system_prompt)

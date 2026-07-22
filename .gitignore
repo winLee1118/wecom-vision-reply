@@ -1,4 +1,6 @@
 .env
+.venv/
+.venv312/
 config.local.yaml
 config.*-local.yaml
 *.db

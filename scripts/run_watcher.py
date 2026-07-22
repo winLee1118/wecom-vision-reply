@@ -364,12 +364,21 @@ def process_once(
         from mimo_client import IncomingMessage
 
         inspected = IncomingMessage(local.state, local.conversation, local.sender, local.text, local.confidence, local.input_x, local.input_y, "local")
-    elif config.vision.multimodal_fallback:
+    elif config.vision.multimodal_fallback and config.models.use_project_model:
         if client is None:
             log_event(config, event="no_action", reason="multimodal_client_disabled")
             return "no_action:multimodal_client_disabled"
         log_event(config, event="multimodal_fallback", reason=local.reason, local_confidence=round(local.confidence, 3))
         inspected = client.inspect_screen(image, ocr_result.text)
+    elif not config.models.use_project_model:
+        log_event(
+            config,
+            event="host_model_handoff",
+            stage="screen_analysis",
+            reason=local.reason,
+            local_confidence=round(local.confidence, 3),
+        )
+        return "handoff:host_screen_analysis_required"
     else:
         log_event(config, event="no_action", reason="local_vision_uncertain_fallback_disabled", confidence=local.confidence)
         return "no_action:local_vision_uncertain"
@@ -424,8 +433,9 @@ def process_once(
             return "handoff:local_template_empty"
     else:
         if client is None:
-            log_event(config, event="handoff", reason="reply_client_disabled", conversation=inspected.conversation)
-            return "handoff:reply_client_disabled"
+            reason = "host_reply_required" if not config.models.use_project_model else "reply_client_disabled"
+            log_event(config, event="host_model_handoff" if not config.models.use_project_model else "handoff", reason=reason, conversation=inspected.conversation)
+            return f"handoff:{reason}"
         reply, reply_confidence = client.draft_reply(
             inspected.conversation,
             inspected.sender,
@@ -521,7 +531,11 @@ def main() -> int:
     atexit.register(watcher_lock.close)
     store = AuditStore(config.storage.audit_db)
     atexit.register(store.close)
-    client = None if args.local_only or args.local_template_reply else MiMoClient(config)
+    client = (
+        None
+        if args.local_only or args.local_template_reply or not config.models.use_project_model
+        else MiMoClient(config)
+    )
     ocr = OcrEngine(config.ocr)
     gate = ChangeGate(config.window)
     activate_next = args.activate

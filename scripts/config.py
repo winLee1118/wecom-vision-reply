@@ -43,6 +43,9 @@ class Models:
     api_key_env: str
     vision_model: str
     text_model: str
+    # True: the watcher calls the configured OpenAI-compatible endpoint itself.
+    # False: a Skill host (for example Codex) performs the model work.
+    use_project_model: bool = True
 
 
 @dataclass(frozen=True)
@@ -311,13 +314,15 @@ def _agent(value: Any) -> Agent:
 
 def load_config(path: str | Path) -> AppConfig:
     config_path = Path(path).resolve()
-    load_dotenv(config_path.parent / ".env", override=False)
     with config_path.open("r", encoding="utf-8") as handle:
         raw = yaml.safe_load(handle) or {}
     models = raw["models"].copy()
-    models["base_url"] = os.getenv("MIMO_BASE_URL", models["base_url"])
-    models["vision_model"] = os.getenv("MIMO_VISION_MODEL", models["vision_model"])
-    models["text_model"] = os.getenv("MIMO_TEXT_MODEL", models["text_model"])
+    use_project_model = bool(_pick(models, "use_project_model", True))
+    if use_project_model:
+        load_dotenv(config_path.parent / ".env", override=False)
+        models["base_url"] = os.getenv("MIMO_BASE_URL", models["base_url"])
+        models["vision_model"] = os.getenv("MIMO_VISION_MODEL", models["vision_model"])
+        models["text_model"] = os.getenv("MIMO_TEXT_MODEL", models["text_model"])
     account = raw.get("account", {})
     agent = raw.get("agent", {})
     window = raw["window"]
@@ -357,7 +362,13 @@ def load_config(path: str | Path) -> AppConfig:
         int(_pick(context, "compact_after_messages", 24)),
     )
     return AppConfig(
-        models=Models(**models),
+        models=Models(
+            use_project_model=use_project_model,
+            base_url=str(models["base_url"]),
+            api_key_env=str(models["api_key_env"]),
+            vision_model=str(models["vision_model"]),
+            text_model=str(models["text_model"]),
+        ),
         account=Account(account_display_name, account_mention_aliases),
         agent=_agent(agent),
         window=Window(

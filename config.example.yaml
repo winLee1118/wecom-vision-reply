@@ -1,4 +1,8 @@
 models:
+  # true: the watcher calls this OpenAI-compatible endpoint itself.
+  # false: a Skill host (such as Codex) must inspect the screen and draft replies;
+  #        the standalone watcher never attempts to call the host model directly.
+  use_project_model: true
   # All values below can be overridden by .env; keep API keys only in .env.
   # Any provider compatible with OpenAI SDK chat.completions can be used.
   base_url: "https://api.example.com/v1"
