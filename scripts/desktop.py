@@ -34,6 +34,8 @@ def _user32():
     api.SetForegroundWindow.restype = wintypes.BOOL
     api.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
     api.ShowWindowAsync.restype = wintypes.BOOL
+    api.IsIconic.argtypes = [wintypes.HWND]
+    api.IsIconic.restype = wintypes.BOOL
     api.BringWindowToTop.argtypes = [wintypes.HWND]
     api.BringWindowToTop.restype = wintypes.BOOL
     api.SetFocus.argtypes = [wintypes.HWND]
@@ -166,6 +168,34 @@ def activate(target: TargetWindow) -> bool:
                 return True
             time.sleep(0.05)
     return False
+
+
+def is_window_minimized(target: TargetWindow) -> bool:
+    """Return true for a minimized window without trusting its stale geometry."""
+    if target.left <= -30000 or target.top <= -30000:
+        return True
+    user32 = _user32()
+    hwnd = wintypes.HWND(target.handle)
+    return not bool(user32.IsWindow(hwnd)) or bool(user32.IsIconic(hwnd))
+
+
+def prepare_window_for_input(target: TargetWindow, settings: Window) -> TargetWindow | None:
+    """Restore a minimized target and refresh its coordinates before any input.
+
+    A minimized Windows window commonly reports ``(-32000, -32000)``. Those
+    coordinates must never reach PyAutoGUI because keyboard input could then
+    affect whichever application is actually in the foreground.
+    """
+    if not is_window_minimized(target):
+        return target
+    if not activate(target):
+        return None
+    time.sleep(0.5)
+    try:
+        refreshed = find_window(settings)
+    except RuntimeError:
+        return None
+    return None if is_window_minimized(refreshed) else refreshed
 
 
 def capture(target: TargetWindow, settings: Window) -> Image.Image:
@@ -392,6 +422,8 @@ def paste_text(target: TargetWindow, input_x: int, input_y: int, text: str, subm
     """Replace the input draft at the verified point with human-like timing; optionally press Enter."""
     if vision is None:
         vision = _default_vision()
+    if is_window_minimized(target):
+        return False
     previous_clipboard = _clipboard_read()
     clipboard_ready = _clipboard_write(text)
     use_clipboard = _use_clipboard_for(text, vision.typing_strategy)

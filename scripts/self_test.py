@@ -14,7 +14,7 @@ from config import (
     load_config,
 )
 from policy import decide
-from run_watcher import ChangeGate
+from run_watcher import ChangeGate, is_visually_verified
 from state import (
     AuditStore,
     ContextEvent,
@@ -24,6 +24,7 @@ from state import (
     normalize_visual_verification_text,
 )
 from mimo_client import build_reply_messages
+from desktop import TargetWindow, is_window_minimized
 from ocr import OcrEngine
 from ocr import OcrLine, OcrResult
 from local_vision import (
@@ -40,6 +41,8 @@ def main() -> None:
     config = load_config(root / "config.example.yaml")
     assert config.agent.type == "客服"
     assert config.models.use_project_model
+    assert config.window.blocked_scan_interval_seconds == 10.0
+    assert config.window.max_consecutive_blocked_scans == 36
     assert config.context.enabled
     assert config.context.compact_after_messages > config.context.keep_recent_messages
     customer_prompt = config.agent.system_prompt(config.policy.reply_system_prompt)
@@ -308,6 +311,10 @@ def main() -> None:
     context_store.close()
     assert normalize_message_text("@温立 我订单查下") == normalize_message_text("@温立我订单查下")
     assert normalize_visual_verification_text("好的，稍等 😊") == normalize_visual_verification_text("好的稍等")
+    long_reply = "我已经收到你的消息正在为你查询订单状态请稍候等待最新结果"
+    assert is_visually_verified(long_reply, long_reply[:20])
+    assert not is_visually_verified(long_reply, "正在查询订单状态")
+    assert is_window_minimized(TargetWindow(0, -32000, -32000, 900, 600, "企业微信"))
     retry_store = AuditStore(":memory:")
     assert retry_store.fingerprint("示例项目群", "@客服助手 我订单查下") == retry_store.fingerprint(
         "示例项目群", "@客服助手我订单查下"
@@ -318,6 +325,14 @@ def main() -> None:
     retry_store.record("示例项目群", "@客服助手我订单查下", "sent_unverified", False)
     assert retry_store.seen("示例项目群", "@客服助手 我订单查下")
     assert retry_store.retry_attempts("示例项目群", "@客服助手 我订单查下") == 1
+    retry_store.remember_reply(
+        "示例项目群",
+        "我正在核实订单信息。",
+        "incoming:unverified",
+        "unverified",
+    )
+    unverified_context = retry_store.context_for("示例项目群", 2000)
+    assert unverified_context.messages[-1].source == "unverified"
     retry_store.record("示例项目群", "@客服助手我订单查下", "sent_verified", True)
     assert retry_store.seen("示例项目群", "@客服助手 我订单查下")
     assert retry_store.sent_today() == 1

@@ -13,7 +13,14 @@ from pathlib import Path
 from PIL import Image
 
 from config import AppConfig, load_config
-from desktop import activate, capture, find_window, navigate_window_point, send_text
+from desktop import (
+    activate,
+    capture,
+    find_window,
+    navigate_window_point,
+    prepare_window_for_input,
+    send_text,
+)
 from local_vision import (
     count_unread_badges,
     find_allowed_conversation_entry,
@@ -110,6 +117,15 @@ class ChangeGate:
             return False
         self.last_heartbeat_at = now
         return True
+
+
+def is_visually_verified(expected_reply: str, visible_text: str, prefix_length: int = 20) -> bool:
+    """Accept a stable leading reply fragment when OCR misses later bubble text."""
+    normalized_reply = normalize_visual_verification_text(expected_reply)
+    normalized_visible = normalize_visual_verification_text(visible_text)
+    if not normalized_reply or not normalized_visible:
+        return False
+    return normalized_reply[:max(1, prefix_length)] in normalized_visible
 
 
 def log_event(config: AppConfig, **event: object) -> None:
@@ -336,6 +352,14 @@ def process_once(
             return "no_action:allowed_conversation_not_visible"
     locally_reliable = local.state != "uncertain" and local.confidence >= config.vision.local_confidence_threshold
     log_event(config, event="local_vision", state=local.state, reason=local.reason, confidence=round(local.confidence, 3), unread_badges=local.unread_badges, reliable=locally_reliable, message_characters=len(local.text))
+    if local.state == "blocked":
+        log_event(
+            config,
+            event="security_verification_blocked",
+            reason=local.reason,
+            unread_badges=local.unread_badges,
+        )
+        return f"blocked:{local.reason}"
     if local_only:
         if (
             config.context.enabled
@@ -454,17 +478,43 @@ def process_once(
         store.record(inspected.conversation, inspected.text, "input_box_not_found", False)
         log_event(config, event="handoff", reason="input_box_not_found", conversation=inspected.conversation)
         return "handoff:input_box_not_found"
-    send_text(target, inspected.input_x, inspected.input_y, reply, config.vision)
+    send_target = prepare_window_for_input(target, config.window)
+    if send_target is None:
+        store.record(inspected.conversation, inspected.text, "window_not_ready", False)
+        log_event(
+            config,
+            event="handoff",
+            reason="window_not_ready_for_input",
+            conversation=inspected.conversation,
+        )
+        return "handoff:window_not_ready_for_input"
+    send_input_x = int(inspected.input_x * send_target.width / max(1, target.width))
+    send_input_y = int(inspected.input_y * send_target.height / max(1, target.height))
+    if send_target != target:
+        log_event(
+            config,
+            event="window_recovered_before_input",
+            previous_left=target.left,
+            previous_top=target.top,
+            left=send_target.left,
+            top=send_target.top,
+        )
+    log_event(
+        config,
+        event="pre_send",
+        conversation=inspected.conversation,
+        reply_text=reply,
+        reply_characters=len(reply),
+    )
+    send_text(send_target, send_input_x, send_input_y, reply, config.vision)
     time.sleep(config.vision.send_verification_wait_seconds)
-    post_send_image = capture(target, config.window)
+    post_send_image = capture(send_target, config.window)
     verification = ocr.extract_region(
         post_send_image,
         config.vision.chat_area,
         config.vision.chat_ocr_scale,
     )
-    normalized_reply = normalize_visual_verification_text(reply)
-    normalized_visible_text = normalize_visual_verification_text(verification.text)
-    verified = bool(normalized_reply) and normalized_reply in normalized_visible_text
+    verified = is_visually_verified(reply, verification.text)
     verification_source = "local_ocr" if verified else "none"
     if not verified and not local_template_reply:
         if client is None:
@@ -481,12 +531,18 @@ def process_once(
     )
     decision_name = "sent_verified" if verified else "sent_unverified"
     store.record(inspected.conversation, inspected.text, decision_name, verified)
-    if verified and config.context.enabled:
+    if config.context.enabled:
         store.remember_reply(
             inspected.conversation,
             reply,
             context_event_key,
-            "local_template" if local_template_reply else "mimo",
+            (
+                "local_template"
+                if local_template_reply and verified
+                else "mimo"
+                if verified
+                else "unverified"
+            ),
         )
     log_event(config, event=decision_name, conversation=inspected.conversation)
     if not verified:
@@ -540,7 +596,9 @@ def main() -> int:
     gate = ChangeGate(config.window)
     activate_next = args.activate
     force_scan_next = True
+    blocked_scans = 0
     while True:
+        sleep_seconds: float | None = None
         try:
             result = process_once(
                 config,
@@ -555,6 +613,35 @@ def main() -> int:
             )
             activate_next = False
             force_scan_next = False
+            if result == "blocked:wecom_login_required":
+                blocked_scans += 1
+                log_event(
+                    config,
+                    event="security_verification_waiting",
+                    consecutive_scans=blocked_scans,
+                    max_consecutive_scans=config.window.max_consecutive_blocked_scans,
+                )
+                if blocked_scans >= config.window.max_consecutive_blocked_scans:
+                    log_event(
+                        config,
+                        event="security_verification_stop",
+                        reason="max_consecutive_blocked_scans_reached",
+                        consecutive_scans=blocked_scans,
+                    )
+                    print(
+                        "Watcher stopped: complete Enterprise WeChat security verification, then restart the watcher.",
+                        file=sys.stderr,
+                    )
+                    return 3
+                force_scan_next = True
+                sleep_seconds = config.window.blocked_scan_interval_seconds
+            elif blocked_scans:
+                log_event(
+                    config,
+                    event="security_verification_resolved",
+                    blocked_scans=blocked_scans,
+                )
+                blocked_scans = 0
             if args.once or args.verbose:
                 print(f"watcher_result={result}", flush=True)
         except Exception as error:
@@ -566,8 +653,10 @@ def main() -> int:
                 return 1
         if args.once:
             return 0
-        jitter = random.uniform(-config.window.monitor_interval_jitter, config.window.monitor_interval_jitter)
-        time.sleep(max(0.0, config.window.monitor_interval_seconds + jitter))
+        if sleep_seconds is None:
+            jitter = random.uniform(-config.window.monitor_interval_jitter, config.window.monitor_interval_jitter)
+            sleep_seconds = max(0.0, config.window.monitor_interval_seconds + jitter)
+        time.sleep(sleep_seconds)
 
 
 if __name__ == "__main__":

@@ -38,6 +38,10 @@ window:
   change_confirm_frames: 2
   force_scan_interval_seconds: 30
   heartbeat_interval_seconds: 60
+  # Login/security-verification screens are rechecked slowly until resolved.
+  blocked_scan_interval_seconds: 10
+  # Stop after this many consecutive blocked scans and ask for human verification.
+  max_consecutive_blocked_scans: 36
 
 ocr:
   # auto: use RapidOCR when installed, otherwise let the vision model read the screenshot.

@@ -88,6 +88,8 @@ class Window:
     force_scan_interval_seconds: float = 30.0
     heartbeat_interval_seconds: float = 60.0
     monitor_interval_jitter: float = 0.25
+    blocked_scan_interval_seconds: float = 10.0
+    max_consecutive_blocked_scans: int = 36
 
 
 @dataclass(frozen=True)
@@ -384,6 +386,12 @@ def load_config(path: str | Path) -> AppConfig:
             force_scan_interval_seconds=float(_pick(window, "force_scan_interval_seconds", 30.0)),
             heartbeat_interval_seconds=float(_pick(window, "heartbeat_interval_seconds", 60.0)),
             monitor_interval_jitter=float(_pick(window, "monitor_interval_jitter", 0.25)),
+            blocked_scan_interval_seconds=max(
+                1.0, float(_pick(window, "blocked_scan_interval_seconds", 10.0))
+            ),
+            max_consecutive_blocked_scans=max(
+                1, int(_pick(window, "max_consecutive_blocked_scans", 36))
+            ),
         ),
         ocr=Ocr(str(_pick(ocr, "backend", "auto")), float(_pick(ocr, "minimum_confidence", 0.5)), int(_pick(ocr, "max_chars", 4000))),
         vision=Vision(
