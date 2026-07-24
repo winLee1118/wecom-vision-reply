@@ -23,7 +23,7 @@ from state import (
     normalize_message_text,
     normalize_visual_verification_text,
 )
-from mimo_client import build_reply_messages
+from mimo_client import build_inspection_prompt, build_reply_messages
 from desktop import TargetWindow, is_window_minimized
 from ocr import OcrEngine
 from ocr import OcrLine, OcrResult
@@ -108,6 +108,11 @@ def main() -> None:
     assert '"summary": "用户此前询问订单进度。"' in reply_messages[1]["content"]
     assert '"content": "订单号是 A100。"' in reply_messages[1]["content"]
     assert '"user_message": "@客服助手 好的，我找找"' in reply_messages[1]["content"]
+    inspection_prompt = build_inspection_prompt(config, "客户A\n你好")
+    assert "three columns" in inspection_prompt
+    assert "RIGHT-aligned" in inspection_prompt and "LEFT-aligned" in inspection_prompt
+    assert "bottom LEFT-aligned bubble is a new" in inspection_prompt
+    assert "客户A\n你好" in inspection_prompt
     assert _agent({"type": "bestie"}).type == "闺蜜"
     assert _agent({"type": "销售顾问", "custom_instructions": "只介绍已有产品信息。"}).type == "销售顾问"
     try:

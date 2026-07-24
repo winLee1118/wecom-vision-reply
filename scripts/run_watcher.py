@@ -7,7 +7,7 @@ import random
 import sys
 import time
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from PIL import Image
@@ -37,6 +37,9 @@ from state import (
     WatcherLock,
     normalize_visual_verification_text,
 )
+
+
+UTC = timezone.utc
 
 
 @dataclass(frozen=True)

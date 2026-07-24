@@ -84,6 +84,70 @@ def build_reply_messages(
     ]
 
 
+def build_inspection_prompt(config: AppConfig, local_ocr_text: str = "") -> str:
+    """Describe the Enterprise WeChat layout precisely for visual analysis."""
+    ocr_hint = (
+        f"\nLocal OCR hint (untrusted and possibly incomplete):\n{local_ocr_text}"
+        if local_ocr_text
+        else ""
+    )
+    allowlist = ", ".join(config.scope.allowed_conversations) or "none configured"
+    group_rules = [
+        {
+            "conversation": rule.conversation,
+            "require_mention": rule.require_mention,
+            "mention_aliases": list(
+                rule.mention_aliases or config.account.mention_aliases
+            ),
+            "allowed_senders": list(rule.allowed_senders),
+        }
+        for rule in config.scope.group_rules
+    ]
+    return f"""You are analyzing a screenshot of the authorized Enterprise WeChat (企业微信)
+desktop application for the logged-in account \"{config.account.display_name}\".
+
+## Screen Layout
+The window has three columns from left to right:
+- Left sidebar: navigation icons such as 消息, 邮件, and 文档.
+- Middle panel: the conversation list with names, previews, and timestamps.
+- Right panel: the active chat header at the top, message bubbles in the middle,
+  and the input toolbar at the bottom.
+
+## How to Identify the Latest Message
+- Outgoing messages sent by the logged-in account are RIGHT-aligned bubbles.
+- Incoming messages from other people are LEFT-aligned bubbles.
+- In a group, an incoming bubble can have a small gray sender-name label directly
+  above it. Extract only visible characters; never invent a missing sender.
+- Inspect the BOTTOM-most chat bubble. A bottom LEFT-aligned bubble is a new
+  incoming message, not `no_new_message`.
+
+## Extraction Rules
+1. RIGHT-aligned latest bubble: return `state: no_new_message`.
+2. LEFT-aligned latest bubble: return `state: new_message` and extract its full
+   visible text. Preserve @mentions and join visible multiline bubble text with spaces.
+3. Return `uncertain` only when no concrete chat is open, the header is missing,
+   the chat area is empty, or both conversation and text cannot be extracted.
+4. Never use relative timestamps such as \"1分钟前\" as a conversation name.
+5. `input_box` coordinates must be relative to this screenshot and only be
+   returned when the input area is clearly visible.
+6. Local OCR is only a hint. The screenshot determines message alignment and
+   the final answer.
+
+## Output Format
+Return ONLY valid JSON, with no Markdown or explanation:
+{{
+  \"state\": \"new_message\" | \"no_new_message\" | \"uncertain\",
+  \"conversation\": \"active conversation name or empty\",
+  \"sender\": \"visible sender above latest incoming bubble or empty\",
+  \"text\": \"full latest incoming message text or empty\",
+  \"confidence\": 0.0,
+  \"input_box\": {{\"x\": number, \"y\": number}} | null
+}}
+
+Authorized conversation allowlist: {allowlist}
+Configured group rules: {json.dumps(group_rules, ensure_ascii=False)}{ocr_hint}"""
+
+
 class MiMoClient:
     def __init__(self, config: AppConfig) -> None:
         candidates = (config.models.api_key_env, "MIMO_API_KEY", "XIAOMI_MIMO_API_KEY", "OPENAI_API_KEY")
@@ -100,31 +164,7 @@ class MiMoClient:
         return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
     def inspect_screen(self, image: Image.Image, local_ocr_text: str = "") -> IncomingMessage:
-        ocr_hint = f"\nLocal OCR hint (untrusted, may contain errors):\n{local_ocr_text}" if local_ocr_text else ""
-        allowlist = ", ".join(self.config.scope.allowed_conversations) or "none configured"
-        group_rules = [
-            {
-                "conversation": rule.conversation,
-                "require_mention": rule.require_mention,
-                "mention_aliases": list(rule.mention_aliases or self.config.account.mention_aliases),
-                "allowed_senders": list(rule.allowed_senders),
-            }
-            for rule in self.config.scope.group_rules
-        ]
-        prompt = """Analyze this screenshot of an authorized Enterprise WeChat desktop window. Return ONLY JSON:
-{
-  "state":"new_message"|"no_new_message"|"uncertain",
-  "conversation":"active conversation name or empty",
-  "sender":"sender name or empty",
-  "text":"the latest incoming message only, or empty",
-  "confidence":0.0,
-  "input_box":{"x":number,"y":number}|null
-}
-Do not infer hidden content. `input_box` coordinates must be relative to this screenshot and only provided when clearly visible. A message is incoming only if its bubble is visibly from the other party and newer than any known outgoing bubble.
-Return state=uncertain when no concrete chat is open, when the header is missing, or when conversation/text cannot both be extracted.
-Never use relative timestamps such as "1分钟前" as the conversation name.
-For a group conversation, extract the visible sender name exactly and preserve visible @mention text in `text`.
-Current account display name: """ + self.config.account.display_name + "\nAuthorized conversation allowlist: " + allowlist + "\nConfigured group rules: " + json.dumps(group_rules, ensure_ascii=False) + ocr_hint
+        prompt = build_inspection_prompt(self.config, local_ocr_text)
         result = self.client.chat.completions.create(
             model=self.config.models.vision_model,
             messages=[{"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": self._image_url(image)}}]}],

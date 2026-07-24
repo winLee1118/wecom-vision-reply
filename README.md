@@ -100,7 +100,7 @@ flowchart TD
 
 - Windows 10/11
 - 桌面版企业微信
-- Python 3.11 或更高版本
+- Python 3.10 或更高版本
 - 可访问兼容 OpenAI SDK `chat.completions` 协议的模型 API
 - 一个支持图片输入的视觉模型，以及一个可生成文本的对话模型；若同一模型同时支持两种能力，也可以填写相同模型 ID
 - 建议使用独立 Python 虚拟环境
