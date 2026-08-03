@@ -362,7 +362,8 @@ def process_once(
             reason=local.reason,
             unread_badges=local.unread_badges,
         )
-        return f"blocked:{local.reason}"
+        log_event(config, event="handoff", reason=local.reason)
+        return f"handoff:{local.reason}"
     if local_only:
         if (
             config.context.enabled
@@ -409,6 +410,10 @@ def process_once(
     else:
         log_event(config, event="no_action", reason="local_vision_uncertain_fallback_disabled", confidence=local.confidence)
         return "no_action:local_vision_uncertain"
+    if inspected.state == "blocked":
+        reason = inspected.validation_error or "wecom_login_required"
+        log_event(config, event="handoff", reason=reason, model_state=inspected.state)
+        return f"handoff:{reason}"
     if inspected.state != "new_message" or not inspected.conversation or not inspected.text:
         reason = inspected.validation_error or (
             "missing_conversation_and_text" if not inspected.conversation and not inspected.text
@@ -616,7 +621,7 @@ def main() -> int:
             )
             activate_next = False
             force_scan_next = False
-            if result == "blocked:wecom_login_required":
+            if result == "handoff:wecom_login_required":
                 blocked_scans += 1
                 log_event(
                     config,

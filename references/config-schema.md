@@ -90,4 +90,4 @@ Incoming content containing a configured sensitive term always results in human 
 
 Before every send, replace the entire input draft: focus the configured input point, select all existing content, clear it, paste/type the generated reply, and only then press Enter. Never append an automated reply to a user draft.
 
-Login and security-verification screens are detected locally from fixed Enterprise WeChat markers only when no valid allowlisted chat title is visible. This prevents a QR-code screenshot or quoted security text inside a normal chat from blocking navigation. A confirmed login screen returns `blocked:wecom_login_required` without multimodal fallback, model calls, or UI input until the user completes verification.
+Login and security-verification screens are detected locally from fixed Enterprise WeChat markers only when no valid allowlisted chat title is visible. This prevents a QR-code screenshot or quoted security text inside a normal chat from blocking navigation. A confirmed login screen returns `handoff:wecom_login_required` without multimodal fallback, model calls, or UI input until the user completes verification.
